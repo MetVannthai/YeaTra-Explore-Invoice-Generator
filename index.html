@@ -1078,12 +1078,12 @@
                 required
               />
               <span class="field-hint"
-                >Starts at the full total; edit if a partial deposit was
-                paid.</span
+                >Defaults to the total after discount; edit for a partial
+                deposit.</span
               >
             </div>
             <div class="field">
-              <label for="total-input">Total Price</label>
+              <label for="total-input">Total Price (after discount)</label>
               <input
                 id="total-input"
                 name="total"
@@ -1097,6 +1097,33 @@
               <input
                 id="balance-input"
                 name="balance"
+                type="text"
+                readonly
+                value="$ 0.00"
+              />
+            </div>
+            <div class="field">
+              <label for="discount-input">Discount (%)</label>
+              <input
+                id="discount-input"
+                name="discount"
+                type="number"
+                min="0"
+                max="100"
+                step="0.01"
+                inputmode="decimal"
+                value="0"
+                aria-describedby="discount-hint"
+              />
+              <span class="field-hint" id="discount-hint"
+                >Applied to the subtotal before deposit.</span
+              >
+            </div>
+            <div class="field">
+              <label for="discount-amount-input">Discount Amount</label>
+              <input
+                id="discount-amount-input"
+                name="discountAmount"
                 type="text"
                 readonly
                 value="$ 0.00"
@@ -1280,6 +1307,18 @@ Every cancellation has a 10% Management Fee</textarea
               </div>
               <div>
                 <div class="summary-box">
+                  <div class="summary-row">
+                    <span>សរុបមុនបញ្ចុះតម្លៃ / Subtotal</span
+                    ><strong id="preview-subtotal">$ 0.00</strong>
+                  </div>
+                  <div class="summary-row">
+                    <span
+                      >បញ្ចុះតម្លៃ / Discount (<span
+                        id="preview-discount-rate"
+                        >0</span
+                      >%)</span
+                    ><strong id="preview-discount">$ 0.00</strong>
+                  </div>
                   <div class="summary-row total">
                     <span>សរុប / Total Price</span
                     ><strong id="preview-total">$ 0.00</strong>
@@ -1389,6 +1428,8 @@ Every cancellation has a 10% Management Fee</textarea
         const depositInput = byId("deposit-input");
         const totalInput = byId("total-input");
         const balanceInput = byId("balance-input");
+        const discountInput = byId("discount-input");
+        const discountAmountInput = byId("discount-amount-input");
         const invoiceNumberInput = byId("invoice-number-input");
         const policyInput = byId("policy-input");
         const qrFrame = byId("qr-frame");
@@ -1446,6 +1487,14 @@ Every cancellation has a 10% Management Fee</textarea
 
         function money(value) {
           return "$ " + formatter.format(Number.isFinite(value) ? value : 0);
+        }
+
+        function calculateDiscount(subtotal, percentage) {
+          return (
+            Math.round(
+              (subtotal * (percentage / 100) + Number.EPSILON) * 100,
+            ) / 100
+          );
         }
 
         function getCounter(year) {
@@ -1526,16 +1575,31 @@ Every cancellation has a 10% Management Fee</textarea
         function updateAmounts() {
           const count = Number(qty.value);
           const price = Number(unitPrice.value);
-          const total = Number.isFinite(count * price) ? count * price : 0;
+          const subtotal =
+            Number.isFinite(count * price) ? count * price : 0;
+          const discountPercent = Number(discountInput.value) || 0;
+          const discountAmount = calculateDiscount(
+            subtotal,
+            discountPercent,
+          );
+          const total = Math.max(0, subtotal - discountAmount);
           if (!depositWasEdited && qty.value && unitPrice.value)
             depositInput.value = total.toFixed(2);
           const deposit = Number(depositInput.value) || 0;
-          amountInput.value = money(total);
+          amountInput.value = money(subtotal);
+          discountAmountInput.value = money(discountAmount);
           totalInput.value = money(total);
           balanceInput.value = money(total - deposit);
           byId("preview-qty").textContent = qty.value || "—";
           byId("preview-unit-price").textContent = money(price);
-          byId("preview-amount").textContent = money(total);
+          byId("preview-amount").textContent = money(subtotal);
+          byId("preview-subtotal").textContent = money(subtotal);
+          byId("preview-discount-rate").textContent =
+            String(discountPercent);
+          byId("preview-discount").textContent =
+            discountAmount > 0
+              ? "-" + money(discountAmount)
+              : money(0);
           byId("preview-total").textContent = money(total);
           byId("preview-deposit").textContent = money(deposit);
           byId("preview-balance").textContent = money(total - deposit);
@@ -1600,8 +1664,34 @@ Every cancellation has a 10% Management Fee</textarea
             );
             return false;
           }
+          const subtotal = people * price;
+          if (!Number.isFinite(subtotal)) {
+            showError(
+              "The subtotal is too large to calculate. Check the quantity and unit price.",
+              unitPrice,
+            );
+            return false;
+          }
+          const discountPercent =
+            discountInput.value === "" ? 0 : Number(discountInput.value);
+          if (
+            discountInput.validity.badInput ||
+            !Number.isFinite(discountPercent) ||
+            discountPercent < 0 ||
+            discountPercent > 100
+          ) {
+            showError(
+              "Discount must be a percentage from 0% to 100%.",
+              discountInput,
+            );
+            return false;
+          }
           const deposit = Number(depositInput.value);
-          const total = people * price;
+          const discountAmount = calculateDiscount(
+            subtotal,
+            discountPercent,
+          );
+          const total = Math.max(0, subtotal - discountAmount);
           if (!Number.isFinite(deposit) || deposit < 0) {
             showError(
               "Deposit must be a valid amount of $ 0.00 or more.",
@@ -1611,7 +1701,7 @@ Every cancellation has a 10% Management Fee</textarea
           }
           if (deposit > total + 0.000001) {
             showError(
-              "Deposit cannot be greater than the total price.",
+              "Deposit cannot be greater than the total after discount.",
               depositInput,
             );
             return false;
