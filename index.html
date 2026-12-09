@@ -102,6 +102,20 @@
         background: #fff;
         border-bottom: 1px solid var(--line);
       }
+      .app-header-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .app-header-logo {
+        flex: 0 0 auto;
+        width: 76px;
+        height: 48px;
+        object-fit: contain;
+      }
+      .app-header-copy {
+        min-width: 0;
+      }
       .app-header h1 {
         margin: 0;
         color: var(--red-dark);
@@ -192,13 +206,6 @@
         margin-top: 4px;
         color: var(--muted);
         font-size: 11px;
-      }
-      .invoice-number-control {
-        display: flex;
-        gap: 7px;
-      }
-      .invoice-number-control input {
-        min-width: 0;
       }
       .button-secondary,
       .button-primary {
@@ -946,11 +953,20 @@
   </head>
   <body>
     <header class="app-header">
-      <h1>YeaTra Explore · Invoice Generator</h1>
-      <p>
-        Fill in the booking details and print the live A4 invoice. Your invoice
-        sequence is saved in this browser.
-      </p>
+      <div class="app-header-brand">
+        <img
+          class="app-header-logo"
+          src="og-image.png"
+          alt="YeaTra Explore logo"
+        />
+        <div class="app-header-copy">
+          <h1>YeaTra Explore · Invoice Generator</h1>
+          <p>
+            Fill in the booking details and print the live A4 invoice. Invoice
+            numbers include the date and time in DDMMYY-HMM format.
+          </p>
+        </div>
+      </div>
     </header>
 
     <main class="workspace">
@@ -1131,22 +1147,12 @@
             </div>
             <div class="field full">
               <label for="invoice-number-input">Invoice No.</label>
-              <div class="invoice-number-control">
-                <input
-                  id="invoice-number-input"
-                  name="invoiceNumber"
-                  type="text"
-                  readonly
-                />
-                <button
-                  class="button-secondary"
-                  id="regenerate-number"
-                  type="button"
-                  title="Refresh the next available invoice number"
-                >
-                  Regenerate
-                </button>
-              </div>
+              <input
+                id="invoice-number-input"
+                name="invoiceNumber"
+                type="text"
+                readonly
+              />
             </div>
             <div class="field full">
               <label for="logo-upload">Company logo (optional)</label>
@@ -1497,57 +1503,23 @@ Every cancellation has a 10% Management Fee</textarea
           );
         }
 
-        function getCounter(year) {
-          let stored;
-          try {
-            stored = localStorage.getItem("yeatra-invoice-counter-" + year);
-          } catch (error) {
-            throw new Error(
-              "Invoice numbering is unavailable in this browser. Enable local storage to continue.",
-            );
+        function createInvoiceNumber(dateValue) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) {
+            throw new Error("Choose a valid invoice date for the invoice number.");
           }
-          if (stored === null) return 0;
-          if (!/^\d+$/.test(stored) || !Number.isSafeInteger(Number(stored))) {
-            throw new Error(
-              "The saved invoice counter is invalid. Please clear this browser's YeaTra invoice counter and try again.",
-            );
-          }
-          return Number(stored);
-        }
-
-        function formatInvoiceNumber(year, counter) {
-          if (counter > 9999999)
-            throw new Error(
-              "The invoice sequence for " +
-                year +
-                " has reached its 7-digit limit.",
-            );
+          const [year, month, day] = dateValue.split("-");
+          const now = new Date();
+          const hour = now.getHours() % 12 || 12;
+          const time =
+            String(hour) + String(now.getMinutes()).padStart(2, "0");
           return (
-            "INV-" +
-            String(year).slice(-2) +
-            "/" +
-            String(counter).padStart(7, "0")
+            "INV" +
+            day +
+            month +
+            year.slice(-2) +
+            "-" +
+            time
           );
-        }
-
-        function nextInvoiceNumber(year) {
-          return formatInvoiceNumber(year, getCounter(year) + 1);
-        }
-
-        function reserveNextInvoiceNumber(year) {
-          const counter = getCounter(year) + 1;
-          const invoiceNumber = formatInvoiceNumber(year, counter);
-          try {
-            localStorage.setItem(
-              "yeatra-invoice-counter-" + year,
-              String(counter),
-            );
-          } catch (error) {
-            throw new Error(
-              "The invoice number could not be saved. Enable browser storage and try again.",
-            );
-          }
-          return invoiceNumber;
         }
 
         function makePdfFileName(customer, invoiceNumber) {
@@ -1566,9 +1538,7 @@ Every cancellation has a 10% Management Fee</textarea
 
         function refreshInvoiceNumber() {
           const dateValue = invoiceDate.value || todayISO();
-          const year = Number(dateValue.slice(0, 4));
-          if (!year) return;
-          invoiceNumberInput.value = nextInvoiceNumber(year);
+          invoiceNumberInput.value = createInvoiceNumber(dateValue);
           byId("preview-invoice-number").textContent = invoiceNumberInput.value;
         }
 
@@ -2034,23 +2004,13 @@ Every cancellation has a 10% Management Fee</textarea
           updatePreview();
         });
 
-        byId("regenerate-number").addEventListener("click", () => {
-          try {
-            refreshInvoiceNumber();
-            clearError();
-          } catch (error) {
-            showError(error.message);
-          }
-        });
-
         byId("save-pdf").addEventListener("click", () => {
           clearError();
           updatePreview();
           if (!validateForm()) return;
 
-          const year = Number(invoiceDate.value.slice(0, 4));
           try {
-            const invoiceNumber = reserveNextInvoiceNumber(year);
+            const invoiceNumber = createInvoiceNumber(invoiceDate.value);
             invoiceNumberInput.value = invoiceNumber;
             byId("preview-invoice-number").textContent = invoiceNumber;
             document.title = makePdfFileName(
